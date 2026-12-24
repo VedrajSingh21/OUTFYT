@@ -1,7 +1,9 @@
-node_modules
-# Environment files
+node_modules/
+dist/
+*.log
+coverage/
+server/uploads/
+server/data/
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example

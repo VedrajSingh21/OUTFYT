@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { supabase } from '../lib/supabase.js';
+import { demoStore } from '../lib/demoStore.js';
 import { authMiddleware, mapClerkAuth } from '../middleware/auth.js';
 import { fetchWeather, geocodeCity } from '../services/weather.js';
 
@@ -14,8 +14,8 @@ function getMemoryUser(userId) {
   if (!memoryUsers[userId]) {
     memoryUsers[userId] = {
       id: userId,
-      email: 'user@clerk.com',
-      name: 'StyleSync User',
+      email: 'demo@example.invalid',
+      name: 'Demo User',
       profile: {
         location: 'Jaipur',
         preferredOccasions: ['casual'],
@@ -30,7 +30,7 @@ function getMemoryUser(userId) {
 
 router.get('/profile', async (req, res) => {
   try {
-    const { data: user, error } = await supabase
+    const { data: user, error } = await demoStore
       .from('users')
       .select('*')
       .eq('id', req.user.id)
@@ -39,7 +39,7 @@ router.get('/profile', async (req, res) => {
     if (error || !user) {
       // If not found, create a basic record (sync from Clerk)
       const newUser = getMemoryUser(req.user.id);
-      const { data: created, error: insertError } = await supabase.from('users').insert([newUser]).select().single();
+      const { data: created, error: insertError } = await demoStore.from('users').insert([newUser]).select().single();
       if (insertError) {
         console.warn("DB insert failed, using memory fallback user:", insertError.message);
         return res.json({ user: newUser });
@@ -67,7 +67,7 @@ router.patch('/profile', async (req, res) => {
   }
 
   try {
-    const { data: user, error: fetchError } = await supabase
+    const { data: user, error: fetchError } = await demoStore
       .from('users')
       .select('*')
       .eq('id', req.user.id)
@@ -87,7 +87,7 @@ router.patch('/profile', async (req, res) => {
     if (updates.name !== undefined) updateData.name = updates.name;
     if (updates.onboardingComplete !== undefined) updateData.onboardingComplete = updates.onboardingComplete;
 
-    const { data: updatedUser, error } = await supabase
+    const { data: updatedUser, error } = await demoStore
       .from('users')
       .update(updateData)
       .eq('id', req.user.id)
@@ -122,7 +122,7 @@ router.post('/onboarding', async (req, res) => {
   }
 
   try {
-    const { data: user } = await supabase.from('users').select('*').eq('id', req.user.id).single();
+    const { data: user } = await demoStore.from('users').select('*').eq('id', req.user.id).single();
 
     const profileUpdate = {
       preferredOccasions: occasions || [],
@@ -135,7 +135,7 @@ router.post('/onboarding', async (req, res) => {
       blockedColors: user?.profile?.blockedColors || [],
     };
 
-    const { data: updatedUser, error } = await supabase
+    const { data: updatedUser, error } = await demoStore
       .from('users')
       .update({ onboardingComplete: true, profile: profileUpdate })
       .eq('id', req.user.id)

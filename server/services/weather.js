@@ -48,7 +48,7 @@ export async function fetchWeather(city, lat, lon) {
   }
 
   try {
-    const apiKey = process.env.WEATHER_API_KEY;
+    const apiKey = process.env.OUTFYT_ENABLE_WEATHER === 'true' ? process.env.WEATHER_API_KEY : undefined;
     if (!apiKey) throw new Error('Missing WEATHER_API_KEY');
 
     const url = `https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&appid=${apiKey}&units=metric`;
@@ -68,7 +68,7 @@ export async function fetchWeather(city, lat, lon) {
       ...meta,
     };
   } catch (err) {
-    console.error('Weather error:', err.message);
+    console.warn('Live weather unavailable; using sample conditions.');
     return {
       location: locationName || city,
       temp: 24,
@@ -87,10 +87,10 @@ export async function geocodeCity(city) {
     return { ...CITY_COORDS[key], name: city };
   }
   try {
-    const apiKey = process.env.WEATHER_API_KEY;
+    const apiKey = process.env.OUTFYT_ENABLE_WEATHER === 'true' ? process.env.WEATHER_API_KEY : undefined;
     if (!apiKey) return null;
 
-    const url = `http://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(city)}&limit=1&appid=${apiKey}`;
+    const url = `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(city)}&limit=1&appid=${apiKey}`;
     const res = await fetch(url);
     const data = await res.json();
     
@@ -102,17 +102,17 @@ export async function geocodeCity(city) {
       };
     }
   } catch (error) {
-    console.error('Geocode error:', error.message);
+    console.warn('Live geocoding unavailable.');
   }
   return null;
 }
 
 export async function reverseGeocode(lat, lon) {
   try {
-    const apiKey = process.env.WEATHER_API_KEY;
+    const apiKey = process.env.OUTFYT_ENABLE_WEATHER === 'true' ? process.env.WEATHER_API_KEY : undefined;
     if (!apiKey) return 'Your Location';
 
-    const url = `http://api.openweathermap.org/geo/1.0/reverse?lat=${lat}&lon=${lon}&limit=1&appid=${apiKey}`;
+    const url = `https://api.openweathermap.org/geo/1.0/reverse?lat=${lat}&lon=${lon}&limit=1&appid=${apiKey}`;
     const res = await fetch(url);
     const data = await res.json();
     
@@ -120,7 +120,7 @@ export async function reverseGeocode(lat, lon) {
       return data[0].name || 'Your Location';
     }
   } catch (error) {
-    console.error('Reverse geocoding error:', error.message);
+    console.warn('Live reverse geocoding unavailable.');
   }
   return 'Your Location';
 }

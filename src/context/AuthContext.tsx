@@ -24,14 +24,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      // Mock an auth token so backend recognizes we bypass login
-      localStorage.setItem('stylesync_token', 'demo_token');
+      // The loopback-only demo has no real authentication.
+      localStorage.removeItem('stylesync_token');
       
       const { user: u } = await api.user.profile();
       setUser(u);
       localStorage.setItem('stylesync_user', JSON.stringify(u));
     } catch {
-      const fallbackUser: User = { id: 'demo_user', email: 'user@clerk.com', name: 'Demo User' };
+      const fallbackUser: User = { id: 'demo_user', email: 'demo@example.invalid', name: 'Demo User' };
       setUser(fallbackUser);
     }
   }, []);

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { supabase } from '../lib/supabase.js';
+import { demoStore } from '../lib/demoStore.js';
 import { authMiddleware, mapClerkAuth } from '../middleware/auth.js';
 
 const router = Router();
@@ -9,7 +9,7 @@ router.use(mapClerkAuth);
 router.get('/', async (req, res) => {
   const { q, type } = req.query;
   
-  let query = supabase
+  let query = demoStore
     .from('outfit_history')
     .select('*')
     .eq('user_id', req.user.id)

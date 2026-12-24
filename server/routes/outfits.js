@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { supabase } from '../lib/supabase.js';
+import { demoStore } from '../lib/demoStore.js';
 import { authMiddleware, mapClerkAuth } from '../middleware/auth.js';
 import { generateOutfits, buildStyleMemory } from '../services/aiEngine.js';
 import { fetchWeather, geocodeCity } from '../services/weather.js';
@@ -14,11 +14,11 @@ async function getUserContext(userId, body) {
   let history = [];
   
   try {
-    const { data: userData } = await supabase.from('users').select('*').eq('id', userId).single();
+    const { data: userData } = await demoStore.from('users').select('*').eq('id', userId).single();
     user = userData;
-    const { data: wardrobeItems } = await supabase.from('wardrobe_items').select('*').eq('user_id', userId).eq('archived', false);
+    const { data: wardrobeItems } = await demoStore.from('wardrobe_items').select('*').eq('user_id', userId).eq('archived', false);
     wardrobe = wardrobeItems || [];
-    const { data: historyItems } = await supabase.from('outfit_history').select('*').eq('user_id', userId).order('created_at', { ascending: false });
+    const { data: historyItems } = await demoStore.from('outfit_history').select('*').eq('user_id', userId).order('created_at', { ascending: false });
     history = historyItems || [];
   } catch (err) {
     console.warn("DB fetch failed in getUserContext, using empty defaults:", err.message);
@@ -77,7 +77,7 @@ router.post('/generate', async (req, res) => {
       ...(activeWeather && !useDestination ? { lastWeather: activeWeather } : {})
     };
     try {
-      await supabase.from('users').update({ profile: newProfile }).eq('id', req.user.id);
+      await demoStore.from('users').update({ profile: newProfile }).eq('id', req.user.id);
     } catch (err) {
       console.warn("DB update failed in outfits generate:", err.message);
     }
@@ -100,7 +100,7 @@ router.post('/generate', async (req, res) => {
     created_at: new Date().toISOString(),
   };
   try {
-    await supabase.from('outfit_history').insert([historyRecord]);
+    await demoStore.from('outfit_history').insert([historyRecord]);
   } catch (err) {
     console.warn("DB insert failed in outfits generate:", err.message);
   }
@@ -110,17 +110,20 @@ router.post('/generate', async (req, res) => {
 
 router.post('/save', async (req, res) => {
   const { outfit, collectionId, tags } = req.body;
+  if (!outfit || typeof outfit !== 'object' || Array.isArray(outfit) || typeof outfit.name !== 'string') {
+    return res.status(400).json({ error: 'A named outfit is required' });
+  }
   const saved = {
+    ...outfit,
     id: crypto.randomUUID(),
     user_id: req.user.id,
-    ...outfit,
     collection_id: collectionId || null,
     tags: tags || [],
     saved_at: new Date().toISOString(),
   };
 
   try {
-    await supabase.from('saved_looks').insert([saved]);
+    await demoStore.from('saved_looks').insert([saved]);
   } catch (err) {
     console.warn("DB insert failed in save look:", err.message);
   }
@@ -133,7 +136,7 @@ router.post('/save', async (req, res) => {
     created_at: new Date().toISOString(),
   };
   try {
-    await supabase.from('outfit_history').insert([historyRecord]);
+    await demoStore.from('outfit_history').insert([historyRecord]);
   } catch (err) {
     console.warn("DB insert failed in save look history:", err.message);
   }
@@ -146,11 +149,11 @@ router.get('/memory', async (req, res) => {
   let wardrobe = [];
   let history = [];
   try {
-    const { data: userData } = await supabase.from('users').select('*').eq('id', req.user.id).single();
+    const { data: userData } = await demoStore.from('users').select('*').eq('id', req.user.id).single();
     user = userData;
-    const { data: wardrobeItems } = await supabase.from('wardrobe_items').select('*').eq('user_id', req.user.id);
+    const { data: wardrobeItems } = await demoStore.from('wardrobe_items').select('*').eq('user_id', req.user.id);
     wardrobe = wardrobeItems || [];
-    const { data: historyItems } = await supabase.from('outfit_history').select('*').eq('user_id', req.user.id);
+    const { data: historyItems } = await demoStore.from('outfit_history').select('*').eq('user_id', req.user.id);
     history = historyItems || [];
   } catch (err) {
     console.warn("DB fetch failed in memory route:", err.message);
