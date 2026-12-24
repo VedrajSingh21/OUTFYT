@@ -1,0 +1,27 @@
+name: OUTFYT CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  local-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Reject tracked secrets and generated output
+        run: |
+          test -z "$(git ls-files .env ':(glob).env.*' node_modules dist | grep -v '^\.env\.example$')"
+      - run: npm test
+      - name: Verify build does not embed legacy provider key
+        env:
+          VITE_GEMINI_API_KEY: 'OUTFYT_DUMMY_MARKER_NOT_A_KEY'
+        run: |
+          npm run build
+          ! grep -R -F 'OUTFYT_DUMMY_MARKER_NOT_A_KEY' dist

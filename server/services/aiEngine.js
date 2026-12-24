@@ -21,7 +21,8 @@ const MOOD_GRADIENTS = {
 };
 
 // Initialize Gemini Client
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const geminiEnabled = process.env.OUTFYT_ENABLE_GEMINI === 'true' && Boolean(process.env.GEMINI_API_KEY?.trim()) && Boolean(process.env.GEMINI_MODEL?.trim());
+const ai = geminiEnabled ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
 
 function outfitName(context, index, mode) {
   const prefixes = mode === 'variation'
@@ -36,7 +37,8 @@ export async function generateOutfits(wardrobe, context, count = 3, options = {}
   const { seed = Date.now(), mode = 'fresh' } = options;
   const filteredWardrobe = wardrobe.filter(w => !w.archived);
 
-  if (filteredWardrobe.length < 3) {
+  count = Math.max(1, Math.min(4, Number.isInteger(count) ? count : 3));
+  if (!ai || filteredWardrobe.length < 3) {
     return getDemoOutfits(context, count, seed, mode);
   }
 
@@ -71,7 +73,7 @@ No markdown code blocks around the JSON, just pure JSON output.`;
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-1.5-flash',
+      model: process.env.GEMINI_MODEL,
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
@@ -104,7 +106,7 @@ No markdown code blocks around the JSON, just pure JSON output.`;
       };
     });
   } catch (error) {
-    console.error("Gemini AI Error:", error);
+    console.warn("Gemini request failed; using local demonstration outfits.");
     return getDemoOutfits(context, count, seed, mode);
   }
 }
@@ -137,7 +139,7 @@ function getDemoOutfits(context, count, seed, mode) {
       name: mode === 'variation' ? `${o.name} (Alt ${i + 1})` : o.name,
       occasion: context.occasion || 'Casual',
       mood: context.mood || 'stylish',
-      reasoning: optMsg + o.reasoning,
+      reasoning: `Sample outfit (demo heuristic): ${optMsg}${o.reasoning}`,
       ...scores,
       confidence: Math.max(50, scores.confidence - i),
       versionLabel: mode === 'variation' ? `V${i + 1}` : undefined,
@@ -159,6 +161,23 @@ const REFINEMENT_MAP = {
 };
 
 export async function refineOutfitChat(message, wardrobe, memory, lastOutfit) {
+  // Offline rule-based reply, never pretend an external model was called.
+  if (!ai) {
+    const intent = String(message).toLowerCase();
+    const context = {
+      occasion: memory?.preferredOccasions?.[0] || 'Casual',
+      mood: memory?.preferredMood || 'stylish',
+      stylePreference: memory?.preferredStyles?.[0] || 'smart-casual',
+    };
+    const refinement = Object.keys(REFINEMENT_MAP).find(key => intent.includes(key));
+    if (refinement) {
+      return { content: `Local demo guidance: ${REFINEMENT_MAP[refinement]}`, outfits: [] };
+    }
+    if (/outfit|recommend|generate|style|look/.test(intent)) {
+      return { content: 'Here are sample outfits from the local demo (not personalized AI output).', outfits: await generateOutfits(wardrobe, context, 3) };
+    }
+    return { content: 'Local demo stylist: tell me the occasion, mood and style you prefer, or ask for sample outfits.', outfits: [] };
+  }
   const prompt = `
 You are an expert AI fashion stylist named OUTFYT.
 User message: "${message}"
@@ -184,7 +203,7 @@ Respond STRICTLY with JSON in this format:
   
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-1.5-flash',
+      model: process.env.GEMINI_MODEL,
       contents: prompt,
       config: { responseMimeType: 'application/json' }
     });
@@ -204,7 +223,7 @@ Respond STRICTLY with JSON in this format:
       outfits = await generateOutfits(wardrobe, context, 3, { seed: Date.now(), mode: 'fresh' });
     }
   } catch (err) {
-    console.error("Chat Refinement Error:", err);
+    console.warn("Gemini chat unavailable.");
     content = "I'm having a little trouble thinking right now, but let's get you styled. What are you looking for?";
   }
 
@@ -226,7 +245,7 @@ export function buildStyleMemory(userId, wardrobe, history, profile) {
       styleCounts[session.context.stylePreference] = (styleCounts[session.context.stylePreference] || 0) + 1;
     }
     if (session.outfits?.[0]?.items) {
-      comboKeys.push(session.outfits[0].items.sort().join('|'));
+      comboKeys.push([...session.outfits[0].items].sort().join('|'));
     }
   }
 
@@ -244,7 +263,7 @@ export function buildStyleMemory(userId, wardrobe, history, profile) {
   let repeatWarning = null;
   const recent = history.filter((h) => h.type === 'outfit_session').slice(0, 6);
   if (recent.length >= 2) {
-    const lastItems = recent[0]?.outfits?.[0]?.items?.sort().join(',') || '';
+    const lastItems = [...(recent[0]?.outfits?.[0]?.items || [])].sort().join(',') || '';
     const similar = recent.slice(1).filter((r) => {
       const items = r.outfits?.[0]?.items || [];
       const overlap = items.filter((i) => recent[0].outfits?.[0]?.items?.includes(i)).length;
@@ -253,7 +272,7 @@ export function buildStyleMemory(userId, wardrobe, history, profile) {
     if (similar.length >= 1 && lastItems) {
       const daysAgo = Math.max(
         1,
-        Math.floor((Date.now() - new Date(similar[0].createdAt).getTime()) / 86400000)
+        Math.floor((Date.now() - new Date(similar[0].created_at ?? similar[0].createdAt).getTime()) / 86400000)
       );
       repeatWarning = `You wore a similar look about ${daysAgo} day(s) ago — want a fresh twist?`;
     }

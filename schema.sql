@@ -1,5 +1,7 @@
 -- SQL Schema for OUTFYT Database Setup
--- Run these statements in your Supabase SQL Editor to initialize the database tables.
+-- Reference schema for a new, disposable Supabase project only.
+-- The local demo does not connect to a database; do not apply to existing projects.
+-- Production requires verified identity, scoped RLS, constraints, and integration tests.
 
 -- 1. Users Table
 CREATE TABLE IF NOT EXISTS public.users (
@@ -86,10 +88,17 @@ CREATE TABLE IF NOT EXISTS public.chat_sessions (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- Disable RLS and add basic select/insert policies (or disable to allow all public traffic for simple config)
-ALTER TABLE public.users DISABLE ROW LEVEL SECURITY;
-ALTER TABLE public.wardrobe_items DISABLE ROW LEVEL SECURITY;
-ALTER TABLE public.collections DISABLE ROW LEVEL SECURITY;
-ALTER TABLE public.saved_looks DISABLE ROW LEVEL SECURITY;
-ALTER TABLE public.outfit_history DISABLE ROW LEVEL SECURITY;
-ALTER TABLE public.chat_sessions DISABLE ROW LEVEL SECURITY;
+-- Fail closed: no public client role gets table privileges or a permissive RLS policy.
+-- This is a starting point, NOT a production authorization implementation.
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.users FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.wardrobe_items ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.wardrobe_items FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.collections ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.collections FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.saved_looks ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.saved_looks FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.outfit_history ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.outfit_history FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.chat_sessions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.chat_sessions FROM PUBLIC, anon, authenticated;

@@ -1,19 +1,13 @@
 const API_BASE = '/api';
 
-function getToken(): string | null {
-  return localStorage.getItem('stylesync_token');
-}
-
 async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
   };
-  if (token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
@@ -74,10 +68,8 @@ export const api = {
     upload: (files: File[]) => {
       const form = new FormData();
       files.forEach((f) => form.append('images', f));
-      const token = getToken();
-      return fetch(`${API_BASE}/wardrobe/upload`, {
+          return fetch(`${API_BASE}/wardrobe/upload`, {
         method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: form,
       }).then(async (res) => {
         const data = await res.json();

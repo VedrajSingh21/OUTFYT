@@ -1,167 +1,54 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Camera, Mic, MicOff, X, Sparkles, Activity } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { GeminiLiveClient } from '@/lib/geminiLiveClient';
+import { Camera, CameraOff, X } from 'lucide-react';
 
 export function LiveMirror() {
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [client, setClient] = useState<GeminiLiveClient | null>(null);
-  const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
-  const [isMuted, setIsMuted] = useState(false);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const frameIntervalRef = useRef<any>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef(true);
+  const [active, setActive] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
 
+  const stop = () => {
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  };
   useEffect(() => {
-    const apiKey = (import.meta as any).env.VITE_GEMINI_API_KEY;
-    if (!apiKey) {
-      setStatus('error');
-      return;
-    }
-
-    const systemInstruction = `
-      You are OUTFYT, a premium AI fashion stylist speaking directly to the user through a Live Mirror.
-      You can see them and hear them. Act as their personal stylist. 
-      Keep your responses conversational, concise, and focused on fashion, fit, and styling.
-      If they ask how they look, analyze their current outfit and give specific, actionable feedback.
-    `;
-
-    const liveClient = new GeminiLiveClient(apiKey, systemInstruction);
-    setClient(liveClient);
-
-    liveClient.setCallbacks(
-      (msg) => {
-        // Simple visualizer trigger: if we receive audio, show speaking animation
-        if (msg.serverContent?.modelTurn) {
-          setIsSpeaking(true);
-          setTimeout(() => setIsSpeaking(false), 2000);
-        }
-      },
-      (state) => {
-        if (state === 'connected' && videoRef.current) {
-          liveClient.startMedia(videoRef.current);
-          startFrameExtraction(liveClient);
-          // Send initial prompt to kickstart the conversation
-          liveClient.sendClientContent("Hi OUTFYT, I'm here! What do you think of my look today?");
-        }
-        setStatus(state as any);
-      }
-    );
-
-    liveClient.connect();
-
-    return () => {
-      liveClient.disconnect();
-      if (frameIntervalRef.current) clearInterval(frameIntervalRef.current);
-    };
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; stop(); };
   }, []);
 
-  const startFrameExtraction = (liveClient: GeminiLiveClient) => {
-    frameIntervalRef.current = setInterval(() => {
-      if (videoRef.current && canvasRef.current && liveClient) {
-        const video = videoRef.current;
-        const canvas = canvasRef.current;
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          const ctx = canvas.getContext('2d');
-          ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
-          // Compress significantly to avoid huge payloads
-          const base64 = canvas.toDataURL('image/jpeg', 0.5);
-          liveClient.sendVideoFrame(base64);
-        }
-      }
-    }, 1000); // 1 FPS
-  };
-
-  const handleEndSession = () => {
-    client?.disconnect();
-    navigate('/app/dashboard');
-  };
+  async function toggleCamera() {
+    if (active) { stop(); setActive(false); return; }
+    setPending(true);
+    setError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      if (!mountedRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
+      streamRef.current = stream;
+      if (videoRef.current) videoRef.current.srcObject = stream;
+      setActive(true);
+    } catch {
+      if (mountedRef.current) setError('Camera unavailable or permission denied.');
+    } finally { if (mountedRef.current) setPending(false); }
+  }
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#FAFAFA] flex flex-col font-sans">
-      {/* Hidden canvas for extracting frames */}
-      <canvas ref={canvasRef} className="hidden" />
-
-      {/* Top Bar */}
-      <div className="absolute top-0 left-0 right-0 p-6 z-20 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-full bg-gradient-to-br from-[#7C6CFF] to-[#FF6B81] text-white shadow-md">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-gray-900" style={{ fontFamily: 'var(--font-inter)' }}>Live Mirror</h1>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-widest">
-              {status === 'connecting' ? 'Connecting...' : status === 'connected' ? 'AI is watching & listening' : 'Disconnected'}
-            </p>
-          </div>
-        </div>
-        <button onClick={handleEndSession} className="p-3 rounded-full bg-white text-gray-700 shadow-sm border border-gray-100 hover:bg-gray-50 transition-colors">
-          <X className="w-5 h-5" />
-        </button>
+    <div className="fixed inset-0 z-50 bg-[#FAFAFA] flex flex-col font-sans items-center px-6 py-8 overflow-auto">
+      <header className="w-full max-w-xl flex justify-between items-center mb-6">
+        <div><h1 className="text-2xl font-bold text-gray-900">Live Mirror</h1><p className="text-sm text-gray-500">Private local preview</p></div>
+        <button aria-label="Close mirror" onClick={() => { stop(); navigate('/app/dashboard'); }} className="p-3 rounded-full bg-white shadow-sm"><X /></button>
+      </header>
+      <div className="relative w-full max-w-sm aspect-[3/4] bg-gray-900 rounded-3xl overflow-hidden shadow-lg">
+        <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: 'scaleX(-1)' }} />
+        {!active && <div className="absolute inset-0 flex justify-center items-center text-white"><CameraOff className="w-12 h-12" /></div>}
       </div>
-
-      {/* Video Feed */}
-      <div className="flex-1 relative pt-24 px-6 pb-48 flex items-center justify-center">
-        <div className="relative w-full max-w-lg aspect-[3/4] rounded-[2rem] overflow-hidden shadow-[0_20px_40px_-15px_rgba(124,108,255,0.3)] border-4 border-white">
-          <video 
-            ref={videoRef} 
-            autoPlay 
-            playsInline 
-            muted 
-            className="w-full h-full object-cover mirror-mode"
-            style={{ transform: 'scaleX(-1)' }}
-          />
-          
-          {/* Scanning Overlay Effect */}
-          {status === 'connected' && (
-            <motion.div 
-              initial={{ y: '-100%' }}
-              animate={{ y: '100%' }}
-              transition={{ repeat: Infinity, duration: 4, ease: "linear" }}
-              className="absolute left-0 right-0 h-32 bg-gradient-to-b from-transparent via-[#7C6CFF]/20 to-transparent pointer-events-none"
-            />
-          )}
-        </div>
-      </div>
-
-      {/* Bottom Controls */}
-      <div className="absolute bottom-0 left-0 right-0 p-8 z-20 bg-gradient-to-t from-white via-white to-transparent flex flex-col items-center">
-        
-        {/* AI Speaking Indicator */}
-        <AnimatePresence>
-          {isSpeaking && (
-            <motion.div 
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 10 }}
-              className="mb-8 flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#7C6CFF] to-[#FF6B81] text-white shadow-lg"
-            >
-              <Activity className="w-4 h-4 animate-pulse" />
-              <span className="text-sm font-semibold tracking-wide">OUTFYT is speaking...</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <div className="flex items-center gap-6">
-          <button 
-            onClick={() => setIsMuted(!isMuted)}
-            className={`p-4 rounded-full shadow-md transition-all ${isMuted ? 'bg-[#FF6B81] text-white' : 'bg-white text-gray-700 border border-gray-100 hover:bg-gray-50'}`}
-          >
-            {isMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
-          </button>
-          <button 
-            onClick={handleEndSession}
-            className="px-8 py-4 rounded-full bg-gradient-to-r from-[#7C6CFF] to-[#9B8AFF] text-white font-bold tracking-wide hover:scale-105 transition-transform shadow-[0_10px_20px_-10px_rgba(124,108,255,0.5)]"
-            style={{ fontFamily: 'var(--font-inter)' }}
-          >
-            End Session
-          </button>
-        </div>
-      </div>
+      <p className="max-w-md text-center text-sm text-gray-600 mt-5">Camera stays on your device. No microphone or AI streaming. Live AI feedback is disabled until a secure, consent-based integration is available.</p>
+      {error && <p role="alert" className="mt-2 text-red-700">{error}</p>}
+      <button disabled={pending} onClick={toggleCamera} className="mt-5 flex gap-2 items-center px-6 py-3 rounded-full bg-[#7C6CFF] text-white font-bold disabled:opacity-50"><Camera />{pending ? 'Requesting camera…' : active ? 'Turn camera off' : 'Enable local camera'}</button>
     </div>
   );
 }

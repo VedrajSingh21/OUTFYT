@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { supabase } from '../lib/supabase.js';
+import { demoStore } from '../lib/demoStore.js';
 import { authMiddleware, mapClerkAuth } from '../middleware/auth.js';
 import { refineOutfitChat, buildStyleMemory } from '../services/aiEngine.js';
 
@@ -10,7 +10,7 @@ router.use(mapClerkAuth);
 router.get('/sessions', async (req, res) => {
   let sessions = [];
   try {
-    const { data } = await supabase
+    const { data } = await demoStore
       .from('chat_sessions')
       .select('*')
       .eq('user_id', req.user.id)
@@ -26,7 +26,7 @@ router.get('/sessions', async (req, res) => {
 router.get('/sessions/:id', async (req, res) => {
   let session = null;
   try {
-    const { data } = await supabase
+    const { data } = await demoStore
       .from('chat_sessions')
       .select('*')
       .eq('id', req.params.id)
@@ -49,11 +49,11 @@ router.post('/message', async (req, res) => {
   let wardrobe = [];
   let history = [];
   try {
-    const { data: userData } = await supabase.from('users').select('*').eq('id', req.user.id).single();
+    const { data: userData } = await demoStore.from('users').select('*').eq('id', req.user.id).single();
     user = userData;
-    const { data: wardrobeItems } = await supabase.from('wardrobe_items').select('*').eq('user_id', req.user.id);
+    const { data: wardrobeItems } = await demoStore.from('wardrobe_items').select('*').eq('user_id', req.user.id);
     wardrobe = wardrobeItems || [];
-    const { data: historyItems } = await supabase.from('outfit_history').select('*').eq('user_id', req.user.id);
+    const { data: historyItems } = await demoStore.from('outfit_history').select('*').eq('user_id', req.user.id);
     history = historyItems || [];
   } catch (err) {
     console.warn("DB fallback chat context:", err.message);
@@ -78,7 +78,7 @@ router.post('/message', async (req, res) => {
   let session;
   if (sessionId) {
     try {
-      const { data } = await supabase.from('chat_sessions').select('*').eq('id', sessionId).eq('user_id', req.user.id).single();
+      const { data } = await demoStore.from('chat_sessions').select('*').eq('id', sessionId).eq('user_id', req.user.id).single();
       session = data;
     } catch (err) {
       console.warn("DB fallback fetch session:", err.message);
@@ -96,7 +96,7 @@ router.post('/message', async (req, res) => {
     };
     // Initialize session
     try {
-      await supabase.from('chat_sessions').insert([session]);
+      await demoStore.from('chat_sessions').insert([session]);
     } catch (err) {
       console.warn("DB fallback create session:", err.message);
     }
@@ -106,7 +106,7 @@ router.post('/message', async (req, res) => {
   session.updated_at = new Date().toISOString();
 
   try {
-    await supabase.from('chat_sessions').update({ messages: session.messages, updated_at: session.updated_at }).eq('id', session.id);
+    await demoStore.from('chat_sessions').update({ messages: session.messages, updated_at: session.updated_at }).eq('id', session.id);
   } catch (err) {
     console.warn("DB fallback update session:", err.message);
   }
@@ -120,7 +120,7 @@ router.post('/message', async (req, res) => {
     created_at: new Date().toISOString(),
   };
   try {
-    await supabase.from('outfit_history').insert([historyEntry]);
+    await demoStore.from('outfit_history').insert([historyEntry]);
   } catch (err) {
     console.warn("DB fallback history entry:", err.message);
   }

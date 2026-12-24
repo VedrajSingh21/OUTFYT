@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { supabase } from '../lib/supabase.js';
+import { demoStore } from '../lib/demoStore.js';
 import { authMiddleware, mapClerkAuth } from '../middleware/auth.js';
 
 const router = Router();
@@ -10,9 +10,9 @@ router.get('/', async (req, res) => {
   let looks = [];
   let collections = [];
   try {
-    const { data: looksData } = await supabase.from('saved_looks').select('*').eq('user_id', req.user.id);
+    const { data: looksData } = await demoStore.from('saved_looks').select('*').eq('user_id', req.user.id);
     looks = looksData || [];
-    const { data: collectionsData } = await supabase.from('collections').select('*').eq('user_id', req.user.id);
+    const { data: collectionsData } = await demoStore.from('collections').select('*').eq('user_id', req.user.id);
     collections = collectionsData || [];
   } catch (err) {
     console.warn("DB fallback saved get:", err.message);
@@ -32,7 +32,7 @@ router.post('/collections', async (req, res) => {
   
   let created = collection;
   try {
-    const { data } = await supabase.from('collections').insert([collection]).select().single();
+    const { data } = await demoStore.from('collections').insert([collection]).select().single();
     if (data) created = data;
   } catch (err) {
     console.warn("DB fallback collection create:", err.message);
@@ -42,7 +42,7 @@ router.post('/collections', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   try {
-    await supabase
+    await demoStore
       .from('saved_looks')
       .delete()
       .eq('id', req.params.id)
