@@ -1,56 +1,166 @@
-// Single-process, disposable demo storage. No external database connections.
-// This deliberately implements only the query operations used by the current demo routes.
-const tables = new Map(['users', 'wardrobe_items', 'collections', 'saved_looks',
-  'outfit_history', 'chat_sessions'].map(name => [name, new Map()]));
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+  openSync,
+  closeSync,
+  unlinkSync,
+} from "node:fs";
+import path from "node:path";
 
-class DemoQuery {
-  constructor(table) {
-    this.table = table;
-    this.filters = [];
-    this.kind = 'select';
-    this.returnsRows = true;
-    this.sort = null;
-    this.one = false;
-  }
-  select() { this.returnsRows = true; return this; }
-  eq(key, value) { this.filters.push(row => row[key] === value); return this; }
-  order(key, { ascending = true } = {}) { this.sort = { key, ascending }; return this; }
-  single() { this.one = true; return this; }
-  insert(rows) { this.kind = 'insert'; this.payload = rows; this.returnsRows = false; return this; }
-  update(fields) { this.kind = 'update'; this.payload = fields; this.returnsRows = false; return this; }
-  delete() { this.kind = 'delete'; this.returnsRows = false; return this; }
-  execute() {
-    const failed = message => ({ data: null, error: { message } });
-    const matches = [...this.table.values()].filter(row => this.filters.every(fn => fn(row)));
-    let rows = matches;
-    if (this.kind === 'insert') {
-      rows = Array.isArray(this.payload) ? this.payload : [this.payload];
-      const ids = rows.map(row => row.id);
-      if (ids.some(id => typeof id !== 'string' || this.table.has(id)) || new Set(ids).size !== ids.length) {
-        return failed('Duplicate or invalid demo row id');
-      }
-      for (const row of rows) this.table.set(row.id, structuredClone(row));
-    } else if (this.kind === 'update') {
-      rows = matches.map(row => ({ ...row, ...this.payload, id: row.id }));
-      for (const row of rows) this.table.set(row.id, structuredClone(row));
-    } else if (this.kind === 'delete') {
-      for (const row of rows) this.table.delete(row.id);
-    }
-    if (this.sort) {
-      const { key, ascending } = this.sort;
-      rows.sort((a, b) => (String(a[key] ?? '').localeCompare(String(b[key] ?? ''))) * (ascending ? 1 : -1));
-    }
-    if (!this.returnsRows) return { data: null, error: null };
-    if (this.one) return rows.length === 1 ? { data: structuredClone(rows[0]), error: null } : failed('Expected one demo row');
-    return { data: structuredClone(rows), error: null };
-  }
-  then(onFulfilled, onRejected) { return Promise.resolve().then(() => this.execute()).then(onFulfilled, onRejected); }
+const names = [
+  "users",
+  "wardrobe_items",
+  "collections",
+  "saved_looks",
+  "outfit_history",
+  "chat_sessions",
+];
+const filename = path.resolve(
+  process.env.OUTFYT_DATA_FILE || ".outfyt-data/state.json",
+);
+const tables = new Map(names.map((name) => [name, new Map()]));
+const maxFileBytes = 24 * 1024 * 1024;
+// Refuse concurrent writers; after a forced crash, recovery requires verifying the old process is gone.
+mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 });
+const lockfile = `${filename}.lock`;
+let lock;
+try {
+  lock = openSync(lockfile, "wx", 0o600);
+  writeFileSync(lock, String(process.pid));
+  closeSync(lock);
+} catch {
+  if (lock !== undefined)
+    try {
+      closeSync(lock);
+    } catch {}
+  throw new Error(
+    "Local store is already locked. Stop the other instance or verify stale-lock recovery in README.",
+  );
 }
+process.once("exit", () => {
+  try {
+    if (readFileSync(lockfile, "utf8") === String(process.pid))
+      unlinkSync(lockfile);
+  } catch {}
+});
 
+if (existsSync(filename)) {
+  const raw = readFileSync(filename);
+  if (raw.length > maxFileBytes)
+    throw new Error(
+      "Local data file is too large. Back it up before manual recovery.",
+    );
+  let saved;
+  try {
+    saved = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new Error(
+      "Invalid local data file. Back it up before manual recovery.",
+    );
+  }
+  if (
+    saved.version !== 1 ||
+    !saved.tables ||
+    names.some((name) => !Array.isArray(saved.tables[name]))
+  ) {
+    throw new Error(
+      "Invalid local data file. Back it up before manual recovery.",
+    );
+  }
+  for (const name of names)
+    for (const row of saved.tables[name]) {
+      if (!row || typeof row.id !== "string" || tables.get(name).has(row.id))
+        throw new Error("Invalid local record");
+      tables.get(name).set(row.id, row);
+    }
+}
+function snapshot() {
+  return Object.fromEntries(
+    names.map((name) => [name, [...tables.get(name).values()]]),
+  );
+}
+function persist() {
+  const serialized = JSON.stringify({ version: 1, tables: snapshot() });
+  if (Buffer.byteLength(serialized) > maxFileBytes)
+    throw new Error("Local data limit reached; remove old entries or reset.");
+  mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 });
+  const temporary = `${filename}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, serialized, { mode: 0o600, flag: "wx" });
+    renameSync(temporary, filename);
+  } finally {
+    if (existsSync(temporary)) unlinkSync(temporary);
+  }
+}
+function transaction(action) {
+  const original = structuredClone(snapshot());
+  try {
+    const result = action();
+    persist();
+    return result;
+  } catch (error) {
+    for (const name of names)
+      tables.set(name, new Map(original[name].map((row) => [row.id, row])));
+    throw error;
+  }
+}
+const table = (name) => {
+  if (!tables.has(name)) throw new Error("Unknown local table");
+  return tables.get(name);
+};
 export const demoStore = {
-  from(name) {
-    const table = tables.get(name);
-    if (!table) throw new Error('Unknown demo table');
-    return new DemoQuery(table);
+  list(name, userId = "demo_user") {
+    return structuredClone(
+      [...table(name).values()].filter((row) =>
+        name === "users" ? row.id === userId : row.user_id === userId,
+      ),
+    );
+  },
+  insert(name, rows) {
+    const values = Array.isArray(rows) ? rows : [rows];
+    return transaction(() => {
+      for (const row of values) {
+        if (typeof row.id !== "string" || table(name).has(row.id))
+          throw new Error("Duplicate or invalid local id");
+        table(name).set(row.id, structuredClone(row));
+      }
+      return structuredClone(values);
+    });
+  },
+  update(name, id, patch, userId = "demo_user") {
+    const row = table(name).get(id);
+    if (!row || (name === "users" ? row.id !== userId : row.user_id !== userId))
+      return null;
+    return transaction(() => {
+      const updated = {
+        ...row,
+        ...structuredClone(patch),
+        id: row.id,
+        ...(name === "users" ? {} : { user_id: row.user_id }),
+      };
+      table(name).set(id, updated);
+      return structuredClone(updated);
+    });
+  },
+  remove(name, ids, userId = "demo_user") {
+    return transaction(() =>
+      ids.reduce((n, id) => {
+        const row = table(name).get(id);
+        if (
+          !row ||
+          (name === "users" ? row.id !== userId : row.user_id !== userId)
+        )
+          return n;
+        return n + Number(table(name).delete(id));
+      }, 0),
+    );
+  },
+  reset() {
+    return transaction(() => {
+      for (const name of names) tables.get(name).clear();
+    });
   },
 };

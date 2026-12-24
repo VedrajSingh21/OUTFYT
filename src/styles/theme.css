@@ -49,16 +49,16 @@
   --sidebar-ring: #7C6CFF;
 
   /* Font Families */
-  --font-dancing: 'Dancing Script', cursive;
-  --font-pacifico: 'Pacifico', cursive;
-  --font-sacramento: 'Sacramento', cursive;
-  --font-caveat: 'Caveat', cursive;
-  --font-satisfy: 'Satisfy', cursive;
-  --font-shadows: 'Shadows Into Light', cursive;
-  --font-indie: 'Indie Flower', cursive;
-  --font-cookie: 'Cookie', cursive;
-  --font-inter: 'Inter', sans-serif;
-  --font-poppins: 'Poppins', sans-serif;
+  --font-dancing: 'Dancing Script', 'Segoe Script', Georgia, serif;
+  --font-pacifico: 'Pacifico', 'Segoe Script', Georgia, serif;
+  --font-sacramento: 'Sacramento', 'Segoe Script', Georgia, serif;
+  --font-caveat: 'Caveat', 'Segoe Script', Georgia, serif;
+  --font-satisfy: 'Satisfy', 'Segoe Script', Georgia, serif;
+  --font-shadows: 'Shadows Into Light', 'Segoe Script', Georgia, serif;
+  --font-indie: 'Indie Flower', 'Segoe Script', Georgia, serif;
+  --font-cookie: 'Cookie', 'Segoe Script', Georgia, serif;
+  --font-inter: Inter, system-ui, sans-serif;
+  --font-poppins: Poppins, system-ui, sans-serif;
 }
 
 .dark {

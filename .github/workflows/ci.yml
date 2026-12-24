@@ -17,7 +17,9 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Reject tracked secrets and generated output
         run: |
-          test -z "$(git ls-files .env ':(glob).env.*' node_modules dist | grep -v '^\.env\.example$')"
+          test -z "$(git ls-files .env ':(glob).env.*' node_modules dist .outfyt-data | grep -v '^\.env\.example$')"
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
       - run: npm test
       - name: Verify build does not embed legacy provider key
         env:
@@ -25,3 +27,4 @@ jobs:
         run: |
           npm run build
           ! grep -R -F 'OUTFYT_DUMMY_MARKER_NOT_A_KEY' dist
+      - run: npm run test:production
