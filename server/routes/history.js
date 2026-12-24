@@ -1,41 +1,19 @@
-import { Router } from 'express';
-import { demoStore } from '../lib/demoStore.js';
-import { authMiddleware, mapClerkAuth } from '../middleware/auth.js';
-
+import { Router } from "express";
+import { route, text } from "../lib/validation.js";
+import { getContext } from "../services/localContext.js";
 const router = Router();
-router.use(authMiddleware);
-router.use(mapClerkAuth);
-
-router.get('/', async (req, res) => {
-  const { q, type } = req.query;
-  
-  let query = demoStore
-    .from('outfit_history')
-    .select('*')
-    .eq('user_id', req.user.id)
-    .order('created_at', { ascending: false });
-
-  if (type) {
-    query = query.eq('type', type);
-  }
-
-  let items = [];
-  try {
-    const { data } = await query;
-    items = data || [];
-  } catch (err) {
-    console.warn("DB fallback history:", err.message);
-  }
-  let finalItems = items;
-
-  if (q && finalItems.length > 0) {
-    const searchString = q.toLowerCase();
-    finalItems = finalItems.filter((h) =>
-      JSON.stringify(h).toLowerCase().includes(searchString)
-    );
-  }
-
-  res.json({ history: finalItems });
-});
-
+router.get(
+  "/",
+  route((req, res) => {
+    let history = getContext().history;
+    const q = text(req.query.q, "Search", 100, "").toLowerCase(),
+      type = text(req.query.type, "History type", 30, "");
+    if (type) history = history.filter((h) => h.type === type);
+    if (q)
+      history = history.filter((h) =>
+        JSON.stringify(h).toLowerCase().includes(q),
+      );
+    res.json({ history });
+  }),
+);
 export default router;

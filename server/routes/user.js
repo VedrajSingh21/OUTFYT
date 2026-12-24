@@ -1,165 +1,77 @@
-import { Router } from 'express';
-import { demoStore } from '../lib/demoStore.js';
-import { authMiddleware, mapClerkAuth } from '../middleware/auth.js';
-import { fetchWeather, geocodeCity } from '../services/weather.js';
-
+import { Router } from "express";
+import { demoStore } from "../lib/demoStore.js";
+import { route, object, text, RequestError } from "../lib/validation.js";
+import { getUser, profilePatch, userId } from "../services/profile.js";
+import { parseWardrobe, addWardrobe } from "../services/wardrobe.js";
+import { fetchWeather, geocodeCity } from "../services/weather.js";
 const router = Router();
-router.use(authMiddleware);
-router.use(mapClerkAuth);
-
-// In-memory fallback cache for users if Supabase tables are not yet created
-const memoryUsers = {};
-
-function getMemoryUser(userId) {
-  if (!memoryUsers[userId]) {
-    memoryUsers[userId] = {
-      id: userId,
-      email: 'demo@example.invalid',
-      name: 'Demo User',
-      profile: {
-        location: 'Jaipur',
-        preferredOccasions: ['casual'],
-        preferredMood: 'stylish',
-        preferredStyles: ['smart-casual']
-      },
-      onboardingComplete: false,
-    };
-  }
-  return memoryUsers[userId];
+async function weatherAt(location) {
+  if (!location) return null;
+  const geo = await geocodeCity(location);
+  return fetchWeather(geo?.name || location, geo?.lat, geo?.lon);
 }
-
-router.get('/profile', async (req, res) => {
-  try {
-    const { data: user, error } = await demoStore
-      .from('users')
-      .select('*')
-      .eq('id', req.user.id)
-      .single();
-
-    if (error || !user) {
-      // If not found, create a basic record (sync from Clerk)
-      const newUser = getMemoryUser(req.user.id);
-      const { data: created, error: insertError } = await demoStore.from('users').insert([newUser]).select().single();
-      if (insertError) {
-        console.warn("DB insert failed, using memory fallback user:", insertError.message);
-        return res.json({ user: newUser });
-      }
-      return res.json({ user: created });
-    }
-    res.json({ user });
-  } catch (err) {
-    console.warn("DB profile fetch failed, using memory fallback user:", err.message);
-    res.json({ user: getMemoryUser(req.user.id) });
-  }
-});
-
-router.patch('/profile', async (req, res) => {
-  const updates = req.body;
-  let weather = null;
-
-  if (updates.location) {
-    const geo = await geocodeCity(updates.location);
-    if (geo) {
-      weather = await fetchWeather(geo.name, geo.lat, geo.lon);
-      updates.location = geo.name;
-      updates.lastWeather = weather;
-    }
-  }
-
-  try {
-    const { data: user, error: fetchError } = await demoStore
-      .from('users')
-      .select('*')
-      .eq('id', req.user.id)
-      .single();
-
-    if (fetchError || !user) {
-      // Fallback update in memory
-      const mUser = getMemoryUser(req.user.id);
-      mUser.profile = { ...mUser.profile, ...updates };
-      if (updates.name !== undefined) mUser.name = updates.name;
-      if (updates.onboardingComplete !== undefined) mUser.onboardingComplete = updates.onboardingComplete;
-      return res.json({ user: mUser, weather });
-    }
-
-    const newProfile = { ...user.profile, ...updates };
-    const updateData = { profile: newProfile };
-    if (updates.name !== undefined) updateData.name = updates.name;
-    if (updates.onboardingComplete !== undefined) updateData.onboardingComplete = updates.onboardingComplete;
-
-    const { data: updatedUser, error } = await demoStore
-      .from('users')
-      .update(updateData)
-      .eq('id', req.user.id)
-      .select()
-      .single();
-
-    if (error) throw error;
-    res.json({ user: updatedUser, weather });
-  } catch (err) {
-    console.warn("DB profile patch failed, patching in memory:", err.message);
-    const mUser = getMemoryUser(req.user.id);
-    mUser.profile = { ...mUser.profile, ...updates };
-    if (updates.name !== undefined) mUser.name = updates.name;
-    if (updates.onboardingComplete !== undefined) mUser.onboardingComplete = updates.onboardingComplete;
-    res.json({ user: mUser, weather });
-  }
-});
-
-router.post('/onboarding', async (req, res) => {
-  const {
-    location,
-    occasions,
-    mood,
-    styles,
-    skinTone,
-  } = req.body;
-
-  let weather = null;
-  if (location) {
-    const geo = await geocodeCity(location);
-    if (geo) weather = await fetchWeather(geo.name, geo.lat, geo.lon);
-  }
-
-  try {
-    const { data: user } = await demoStore.from('users').select('*').eq('id', req.user.id).single();
-
-    const profileUpdate = {
-      preferredOccasions: occasions || [],
-      preferredMood: mood,
-      preferredStyles: styles || [],
-      skinTone: skinTone || null,
-      location: weather?.location || location,
-      lastWeather: weather,
-      favoriteColors: user?.profile?.favoriteColors || [],
-      blockedColors: user?.profile?.blockedColors || [],
-    };
-
-    const { data: updatedUser, error } = await demoStore
-      .from('users')
-      .update({ onboardingComplete: true, profile: profileUpdate })
-      .eq('id', req.user.id)
-      .select()
-      .single();
-
-    if (error) throw error;
-    res.json({ user: updatedUser, weather });
-  } catch (err) {
-    console.warn("DB onboarding failed, completing in memory:", err.message);
-    const mUser = getMemoryUser(req.user.id);
-    mUser.onboardingComplete = true;
-    mUser.profile = {
-      preferredOccasions: occasions || [],
-      preferredMood: mood,
-      preferredStyles: styles || [],
-      skinTone: skinTone || null,
-      location: weather?.location || location,
-      lastWeather: weather,
-      favoriteColors: [],
-      blockedColors: [],
-    };
-    res.json({ user: mUser, weather });
-  }
-});
-
+router.get(
+  "/profile",
+  route((_req, res) => res.json({ user: getUser() })),
+);
+router.patch(
+  "/profile",
+  route(async (req, res) => {
+    const body = object(req.body),
+      current = getUser(),
+      patch = profilePatch(body);
+    const name = "name" in body ? text(body.name, "Name", 80) : current.name;
+    const weather =
+      "location" in patch
+        ? await weatherAt(patch.location)
+        : current.profile.lastWeather;
+    const user = demoStore.update(
+      "users",
+      userId,
+      {
+        name: name || "Local Stylist",
+        profile: { ...current.profile, ...patch, lastWeather: weather },
+      },
+      userId,
+    );
+    res.json({ user, weather });
+  }),
+);
+router.post(
+  "/onboarding",
+  route(async (req, res) => {
+    const body = object(req.body),
+      current = getUser();
+    const profile = profilePatch({
+      location: body.location || "",
+      preferredOccasions: body.occasions || [],
+      preferredMood: body.mood || "stylish",
+      preferredStyles: body.styles || [],
+      favoriteColors: body.favoriteColors || [],
+      skinTone: null,
+    });
+    const items = body.wardrobeText ? parseWardrobe(body.wardrobeText) : [];
+    const weather = await weatherAt(profile.location);
+    if (items.length) addWardrobe(items, userId);
+    const user = demoStore.update(
+      "users",
+      userId,
+      {
+        onboardingComplete: true,
+        profile: { ...current.profile, ...profile, lastWeather: weather },
+      },
+      userId,
+    );
+    res.json({ user, weather });
+  }),
+);
+router.post(
+  "/reset",
+  route((req, res) => {
+    if (req.body?.confirm !== "RESET LOCAL DATA")
+      throw new RequestError("Confirmation required");
+    demoStore.reset();
+    res.json({ ok: true });
+  }),
+);
 export default router;

@@ -1,57 +1,69 @@
-import { Router } from 'express';
-import { demoStore } from '../lib/demoStore.js';
-import { authMiddleware, mapClerkAuth } from '../middleware/auth.js';
-
+import { Router } from "express";
+import { demoStore } from "../lib/demoStore.js";
+import {
+  route,
+  object,
+  text,
+  list,
+  RequestError,
+  notFound,
+} from "../lib/validation.js";
+import { userId } from "../services/profile.js";
 const router = Router();
-router.use(authMiddleware);
-router.use(mapClerkAuth);
-
-router.get('/', async (req, res) => {
-  let looks = [];
-  let collections = [];
-  try {
-    const { data: looksData } = await demoStore.from('saved_looks').select('*').eq('user_id', req.user.id);
-    looks = looksData || [];
-    const { data: collectionsData } = await demoStore.from('collections').select('*').eq('user_id', req.user.id);
-    collections = collectionsData || [];
-  } catch (err) {
-    console.warn("DB fallback saved get:", err.message);
-  }
-  res.json({ looks, collections });
-});
-
-router.post('/collections', async (req, res) => {
-  const { name, color } = req.body;
-  const collection = {
-    id: crypto.randomUUID(),
-    user_id: req.user.id,
-    name: name || 'New Collection',
-    color: color || '#7C6CFF',
-    created_at: new Date().toISOString(),
-  };
-  
-  let created = collection;
-  try {
-    const { data } = await demoStore.from('collections').insert([collection]).select().single();
-    if (data) created = data;
-  } catch (err) {
-    console.warn("DB fallback collection create:", err.message);
-  }
-  res.json({ collection: created });
-});
-
-router.delete('/:id', async (req, res) => {
-  try {
-    await demoStore
-      .from('saved_looks')
-      .delete()
-      .eq('id', req.params.id)
-      .eq('user_id', req.user.id);
-  } catch (err) {
-    console.warn("DB fallback delete saved look:", err.message);
-  }
-    
-  res.json({ ok: true });
-});
-
+const collections = () => demoStore.list("collections", userId);
+router.get(
+  "/",
+  route((_req, res) =>
+    res.json({
+      looks: demoStore.list("saved_looks", userId),
+      collections: collections(),
+    }),
+  ),
+);
+router.post(
+  "/collections",
+  route((req, res) => {
+    const body = object(req.body),
+      name = text(body.name, "Collection name", 60);
+    if (!name) throw new RequestError("Collection name required");
+    if (collections().some((x) => x.name.toLowerCase() === name.toLowerCase()))
+      throw new RequestError("Collection already exists");
+    const collection = demoStore.insert("collections", {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      name,
+      color: "#7C6CFF",
+      createdAt: new Date().toISOString(),
+    })[0];
+    res.status(201).json({ collection });
+  }),
+);
+router.patch(
+  "/:id",
+  route((req, res) => {
+    const body = object(req.body),
+      collectionId = body.collectionId || null;
+    if (collectionId && !collections().some((c) => c.id === collectionId))
+      notFound("Collection not found");
+    const saved = demoStore.update(
+      "saved_looks",
+      req.params.id,
+      {
+        collectionId,
+        ...("tags" in body ? { tags: list(body.tags, "Tags", 10) } : {}),
+      },
+      userId,
+    );
+    if (!saved) notFound("Saved look not found");
+    res.json({ saved });
+  }),
+);
+router.delete(
+  "/:id",
+  route((req, res) => {
+    if (!demoStore.remove("saved_looks", [req.params.id], userId))
+      notFound("Saved look not found");
+    res.json({ ok: true });
+  }),
+);
 export default router;

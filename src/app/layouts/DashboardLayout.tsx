@@ -1,12 +1,21 @@
-import { Outlet, useNavigate, useLocation } from 'react-router';
+import { Outlet, useNavigate, useLocation } from "react-router";
 import {
-  Home, MessageCircle, Heart, Settings, Menu, X, History, Crown, Camera
-} from 'lucide-react';
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Logo } from '../components/Logo';
-import { useAuth } from '@/context/AuthContext';
-import { useStyleSync } from '@/context/StyleSyncContext';
+  Home,
+  MessageCircle,
+  Heart,
+  Settings,
+  Menu,
+  X,
+  History,
+  Shirt,
+  Wand2,
+  Camera,
+} from "lucide-react";
+import { useState } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import { Logo } from "../components/Logo";
+import { useAuth } from "@/context/AuthContext";
+import { useStyleSync } from "@/context/StyleSyncContext";
 
 export function DashboardLayout() {
   const navigate = useNavigate();
@@ -15,12 +24,13 @@ export function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const navItems = [
-    { icon: Home, label: 'Dashboard', path: '/app/dashboard' },
-    { icon: Camera, label: 'Live Mirror', path: '/app/mirror', highlight: true },
-    { icon: MessageCircle, label: 'AI Stylist', path: '/app/stylist' },
-    { icon: History, label: 'History', path: '/app/history' },
-    { icon: Heart, label: 'Saved Looks', path: '/app/saved' },
-    { icon: Settings, label: 'Settings', path: '/app/settings' },
+    { icon: Home, label: "Dashboard", path: "/app/dashboard" },
+    { icon: Shirt, label: "Wardrobe", path: "/app/wardrobe" },
+    { icon: Wand2, label: "Outfit Studio", path: "/app/studio" },
+    { icon: MessageCircle, label: "AI Stylist", path: "/app/stylist" },
+    { icon: History, label: "History", path: "/app/history" },
+    { icon: Heart, label: "Saved Looks", path: "/app/saved" },
+    { icon: Settings, label: "Settings", path: "/app/settings" },
   ];
 
   const isActive = (path: string) => location.pathname === path;
@@ -29,11 +39,11 @@ export function DashboardLayout() {
     <>
       <button
         onClick={() => {
-          navigate('/app/mirror');
+          navigate("/app/mirror");
           onNavigate?.();
         }}
         className="w-full mb-6 px-4 py-4 rounded-2xl bg-gradient-to-r from-[#7C6CFF] to-[#FF6B81] text-white shadow-[0_10px_20px_-10px_rgba(124,108,255,0.5)] hover:shadow-[0_15px_30px_-10px_rgba(124,108,255,0.6)] hover:scale-[1.02] transition-all flex items-center justify-center gap-2"
-        style={{ fontFamily: 'var(--font-inter)' }}
+        style={{ fontFamily: "var(--font-inter)" }}
       >
         <Camera className="w-5 h-5" />
         <span className="font-semibold">Live Mirror</span>
@@ -47,12 +57,10 @@ export function DashboardLayout() {
           }}
           className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
             isActive(item.path)
-              ? 'bg-gray-100 text-black font-medium'
-              : item.highlight
-              ? 'text-blue-600 bg-blue-50/50 hover:bg-blue-50'
-              : 'text-gray-500 hover:bg-gray-50 hover:text-black'
+              ? "bg-gray-100 text-black font-medium"
+              : "text-gray-500 hover:bg-gray-50 hover:text-black"
           }`}
-          style={{ fontFamily: 'var(--font-inter)' }}
+          style={{ fontFamily: "var(--font-inter)" }}
         >
           <item.icon className="w-5 h-5" />
           <span className="text-sm">{item.label}</span>
@@ -66,17 +74,22 @@ export function DashboardLayout() {
       <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 mb-2">
         <div
           className="w-10 h-10 rounded-full bg-black flex items-center justify-center text-white text-lg font-bold"
-          style={{ fontFamily: 'var(--font-inter)' }}
+          style={{ fontFamily: "var(--font-inter)" }}
         >
-          {user?.name?.charAt(0) || 'S'}
+          {user?.name?.charAt(0) || "S"}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium truncate" style={{ fontFamily: 'var(--font-inter)' }}>
-            {user?.name || 'Stylist'}
+          <div
+            className="text-sm font-medium truncate"
+            style={{ fontFamily: "var(--font-inter)" }}
+          >
+            {user?.name || "Stylist"}
           </div>
-          <div className="flex items-center gap-1 text-xs text-gray-500" style={{ fontFamily: 'var(--font-inter)' }}>
-            <Crown className="w-3 h-3 text-yellow-500" />
-            OUTFYT Pro
+          <div
+            className="flex items-center gap-1 text-xs text-gray-500"
+            style={{ fontFamily: "var(--font-inter)" }}
+          >
+            Local · open source
           </div>
         </div>
       </div>
@@ -109,12 +122,16 @@ export function DashboardLayout() {
               initial={{ x: -280 }}
               animate={{ x: 0 }}
               exit={{ x: -280 }}
-              transition={{ type: 'spring', damping: 25 }}
+              transition={{ type: "spring", damping: 25 }}
               className="absolute left-0 top-0 bottom-0 w-72 bg-white flex flex-col"
             >
               <div className="p-6 flex items-center justify-between">
                 <h1 className="text-2xl font-bold tracking-tight">OUTFYT</h1>
-                <button onClick={() => setSidebarOpen(false)} className="p-2 rounded-xl hover:bg-gray-100">
+                <button
+                  aria-label="Close navigation"
+                  onClick={() => setSidebarOpen(false)}
+                  className="p-2 rounded-xl hover:bg-gray-100"
+                >
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -129,20 +146,24 @@ export function DashboardLayout() {
 
       <div className="flex-1 flex flex-col min-w-0 relative">
         <div className="md:hidden p-4 border-b border-gray-100 flex items-center justify-between bg-white">
-          <button onClick={() => setSidebarOpen(true)} className="p-2 rounded-xl hover:bg-gray-100">
+          <button
+            aria-label="Open navigation"
+            onClick={() => setSidebarOpen(true)}
+            className="p-2 rounded-xl hover:bg-gray-100"
+          >
             <Menu className="w-6 h-6 text-gray-700" />
           </button>
           <div className="flex flex-col items-center">
-             <span className="text-lg font-bold tracking-tight">OUTFYT</span>
+            <span className="text-lg font-bold tracking-tight">OUTFYT</span>
           </div>
           <button
-            onClick={() => navigate('/app/mirror')}
+            onClick={() => navigate("/app/mirror")}
             className="p-2.5 rounded-full bg-gradient-to-r from-[#7C6CFF] to-[#FF6B81] text-white shadow-md flex-shrink-0"
           >
             <Camera className="w-5 h-5" />
           </button>
         </div>
-        
+
         <main className="flex-1 overflow-auto bg-gray-50/50">
           <Outlet />
         </main>
