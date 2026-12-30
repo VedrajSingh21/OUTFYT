@@ -18,30 +18,39 @@ router.patch(
   "/profile",
   route(async (req, res) => {
     const body = object(req.body),
-      current = getUser(),
       patch = profilePatch(body);
-    const name = "name" in body ? text(body.name, "Name", 80) : current.name;
-    const weather =
-      "location" in patch
-        ? await weatherAt(patch.location)
-        : current.profile.lastWeather;
-    const user = demoStore.update(
-      "users",
-      userId,
-      {
-        name: name || "Local Stylist",
-        profile: { ...current.profile, ...patch, lastWeather: weather },
-      },
-      userId,
-    );
+    const epoch = demoStore.epoch();
+    const requestedName =
+      "name" in body ? text(body.name, "Name", 80) : undefined;
+    const changedLocation = "location" in patch;
+    const newWeather = changedLocation
+      ? await weatherAt(patch.location)
+      : undefined;
+    demoStore.assertEpoch(epoch);
+    // Re-read after asynchronous work so unrelated concurrent edits are preserved.
+    const { user, weather } = demoStore.batch(() => {
+      const current = getUser();
+      const name = requestedName ?? current.name;
+      const weather = changedLocation ? newWeather : current.profile.lastWeather;
+      const user = demoStore.update(
+        "users",
+        userId,
+        {
+          name: name || "Local Stylist",
+          profile: { ...current.profile, ...patch, lastWeather: weather },
+        },
+        userId,
+      );
+      return { user, weather };
+    });
     res.json({ user, weather });
   }),
 );
 router.post(
   "/onboarding",
   route(async (req, res) => {
-    const body = object(req.body),
-      current = getUser();
+    const body = object(req.body);
+    const epoch = demoStore.epoch();
     const profile = profilePatch({
       location: body.location || "",
       preferredOccasions: body.occasions || [],
@@ -52,16 +61,20 @@ router.post(
     });
     const items = body.wardrobeText ? parseWardrobe(body.wardrobeText) : [];
     const weather = await weatherAt(profile.location);
-    if (items.length) addWardrobe(items, userId);
-    const user = demoStore.update(
-      "users",
-      userId,
-      {
-        onboardingComplete: true,
-        profile: { ...current.profile, ...profile, lastWeather: weather },
-      },
-      userId,
-    );
+    demoStore.assertEpoch(epoch);
+    const user = demoStore.batch(() => {
+      const current = getUser();
+      if (items.length) addWardrobe(items, userId);
+      return demoStore.update(
+        "users",
+        userId,
+        {
+          onboardingComplete: true,
+          profile: { ...current.profile, ...profile, lastWeather: weather },
+        },
+        userId,
+      );
+    });
     res.json({ user, weather });
   }),
 );

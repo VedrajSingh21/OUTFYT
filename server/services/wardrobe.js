@@ -136,27 +136,29 @@ export function mergeWardrobe(userId) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
-  let merged = 0,
-    count = 0;
-  for (const group of groups.values())
-    if (group.length > 1) {
-      const [keep, ...remove] = group;
-      demoStore.update(
-        "wardrobe_items",
-        keep.id,
-        {
-          favorite: group.some((x) => x.favorite),
-          recentlyUsed: group.some((x) => x.recentlyUsed),
-          tags: [...new Set(group.flatMap((x) => x.tags || []))],
-        },
-        userId,
-      );
-      merged += demoStore.remove(
-        "wardrobe_items",
-        remove.map((x) => x.id),
-        userId,
-      );
-      count++;
-    }
-  return { merged, groups: count };
+  return demoStore.batch(() => {
+    let merged = 0,
+      count = 0;
+    for (const group of groups.values())
+      if (group.length > 1) {
+        const [keep, ...remove] = group;
+        demoStore.update(
+          "wardrobe_items",
+          keep.id,
+          {
+            favorite: group.some((x) => x.favorite),
+            recentlyUsed: group.some((x) => x.recentlyUsed),
+            tags: [...new Set(group.flatMap((x) => x.tags || []))],
+          },
+          userId,
+        );
+        merged += demoStore.remove(
+          "wardrobe_items",
+          remove.map((x) => x.id),
+          userId,
+        );
+        count++;
+      }
+    return { merged, groups: count };
+  });
 }

@@ -34,7 +34,8 @@ router.post(
       message = text(body.message, "Message", 1000);
     if (!message) throw new RequestError("Message required");
     const { wardrobe, memory, history } = getContext();
-    const session = body.sessionId
+    const epoch = demoStore.epoch();
+    let session = body.sessionId
       ? sessions().find((s) => s.id === body.sessionId)
       : null;
     if (body.sessionId && !session) notFound("Session not found");
@@ -46,6 +47,14 @@ router.post(
           .find((o) => o.id === body.lastOutfit.id)
       : undefined;
     const reply = await refineOutfitChat(message, wardrobe, memory, lastOutfit);
+    demoStore.assertEpoch(epoch);
+    // Another request may have appended messages while the reply was pending.
+    if (body.sessionId) {
+      session = sessions().find((s) => s.id === body.sessionId);
+      if (!session) notFound("Session not found");
+      if (session.messages.length >= 200)
+        throw new RequestError("Start a new chat; this session is full.");
+    }
     const now = new Date().toISOString();
     const messages = [
       { role: "user", content: message, timestamp: now },
@@ -56,28 +65,30 @@ router.post(
         timestamp: now,
       },
     ];
-    let id = session?.id || crypto.randomUUID();
-    if (session)
-      demoStore.update(
-        "chat_sessions",
-        id,
-        { messages: [...session.messages, ...messages], updatedAt: now },
-        userId,
-      );
-    else
-      demoStore.insert("chat_sessions", {
-        id,
-        user_id: userId,
-        title: message.slice(0, 60),
-        messages,
-        createdAt: now,
-        updatedAt: now,
+    const id = session?.id || crypto.randomUUID();
+    demoStore.batch(() => {
+      if (session)
+        demoStore.update(
+          "chat_sessions",
+          id,
+          { messages: [...session.messages, ...messages], updatedAt: now },
+          userId,
+        );
+      else
+        demoStore.insert("chat_sessions", {
+          id,
+          user_id: userId,
+          title: message.slice(0, 60),
+          messages,
+          createdAt: now,
+          updatedAt: now,
+        });
+      addHistory({
+        type: "chat",
+        sessionId: id,
+        preview: message,
+        outfits: reply.outfits,
       });
-    addHistory({
-      type: "chat",
-      sessionId: id,
-      preview: message,
-      outfits: reply.outfits,
     });
     res.json({ sessionId: id, messages, memory });
   }),
