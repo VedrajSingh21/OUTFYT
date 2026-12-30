@@ -51,7 +51,7 @@ npm run build
 npm start
 ```
 
-Open **http://127.0.0.1:3001**. Both compiled frontend and API are served by the same local process. Refreshing a dashboard route works, `/api/health` reports readiness, and `Ctrl+C` stops the application. No public bind address is supported. Do not use a reverse proxy or tunnel.
+Open **http://127.0.0.1:3001**. Both compiled frontend and API are served by the same local process. Refreshing a dashboard route works, `/api/health` reports readiness, and `Ctrl+C` stops the application. No public bind address is supported. Do not use a reverse proxy or tunnel. Any older hosted static preview linked from GitHub is not the supported v1.0 local application; it cannot establish that the current loopback API or local persistence works.
 
 ### Development
 
@@ -80,7 +80,7 @@ Additional screenshot reproduction (Linux renderer): install Python Playwright +
 
 ### Local data and recovery
 
-By default the application writes `.outfyt-data/state.json`, ignored by Git, using restrictive file permissions on platforms that support them. Set `OUTFYT_DATA_FILE` to a different local file if you need separate synthetic workspaces. Exactly one running process may write a state file; a lock prevents simultaneous writers. Stop the server before creating an ordinary local backup. Settings → Delete all local data removes wardrobe, profile, chat, history and saved records after explicit confirmation. If a crash leaves a `.lock` file, first verify that the old server process is no longer running; only then remove that stale lock and restart. If the state file is corrupt, back it up separately and recover deliberately instead of overwriting it. Current state capacity is 24 MiB and the wardrobe limit is 150 items; files are not encrypted. Do not store real customer data or sensitive images.
+By default the application writes `.outfyt-data/state.json`, ignored by Git, using restrictive file permissions on platforms that support them. Set `OUTFYT_DATA_FILE` to a different local file if you need separate synthetic workspaces. Exactly one running process may write a state file; a lock prevents simultaneous writers. Stop the server before creating an ordinary local backup. Settings → Delete all local data removes wardrobe, profile, chat, history and saved records after explicit confirmation. Compound onboarding, saved-look updates, chat and duplicate-merge changes are committed together; a storage-limit or write error rolls back the whole mutation. In-flight asynchronous writes are rejected if the workspace is reset before they finish (HTTP 409); API responses use `Cache-Control: no-store`. If a crash leaves a `.lock` file, first verify that the old server process is no longer running; only then remove that stale lock and restart. If the state file is corrupt, back it up separately and recover deliberately instead of overwriting it. Current state capacity is 24 MiB and the wardrobe limit is 150 items; files are not encrypted. Do not store real customer data or sensitive images.
 
 ### Optional integrations (operator opt-in)
 

@@ -27,6 +27,11 @@ const allowedOrigins = new Set([
 
 // Block cross-site browser access (including DNS rebinding) to the unauthenticated local demo.
 app.disable("x-powered-by");
+// Local profile, wardrobe and history responses must not survive a reset in HTTP caches.
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
 app.use((req, res, next) => {
   if (
     !allowedHosts.has(req.hostname) ||

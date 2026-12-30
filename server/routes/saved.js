@@ -41,17 +41,24 @@ router.post(
 router.patch(
   "/:id",
   route((req, res) => {
-    const body = object(req.body),
-      collectionId = body.collectionId || null;
-    if (collectionId && !collections().some((c) => c.id === collectionId))
-      notFound("Collection not found");
+    const body = object(req.body);
+    const patch = {};
+    if ("collectionId" in body) {
+      const collectionId = body.collectionId;
+      if (collectionId !== null && typeof collectionId !== "string")
+        throw new RequestError("Collection id must be a string or null");
+      if (
+        collectionId !== null &&
+        !collections().some((c) => c.id === collectionId)
+      )
+        notFound("Collection not found");
+      patch.collectionId = collectionId;
+    }
+    if ("tags" in body) patch.tags = list(body.tags, "Tags", 10);
     const saved = demoStore.update(
       "saved_looks",
       req.params.id,
-      {
-        collectionId,
-        ...("tags" in body ? { tags: list(body.tags, "Tags", 10) } : {}),
-      },
+      patch,
       userId,
     );
     if (!saved) notFound("Saved look not found");

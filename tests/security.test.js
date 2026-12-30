@@ -10,6 +10,8 @@ import {
   rmSync,
   existsSync,
   statSync,
+  writeFileSync,
+  unlinkSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -18,20 +20,43 @@ let child,
   port,
   logs = "",
   directory,
-  dataFile;
-async function openServer() {
+  dataFile,
+  weatherGate;
+async function openServer({ delayedWeather = false } = {}) {
   const temporary = createServer();
   await new Promise((resolve) => temporary.listen(0, "127.0.0.1", resolve));
   port = temporary.address().port;
   await new Promise((resolve) => temporary.close(resolve));
   base = `http://127.0.0.1:${port}`;
-  child = spawn(process.execPath, ["server/index.js"], {
+  // The integration race test talks only to this deterministic stub, never to a provider.
+  // The gate is released by the parent test after a concurrent local operation.
+  weatherGate = join(directory, "weather-gate");
+  const mockWeather = `
+    import { existsSync } from "node:fs";
+    import { setTimeout as delay } from "node:timers/promises";
+    globalThis.fetch = async (url) => {
+      if (!String(url).startsWith("https://api.openweathermap.org/data/2.5/weather?"))
+        throw new Error("Unexpected external fetch in integration test");
+      console.log("OUTFYT_TEST_WEATHER_PENDING");
+      while (!existsSync(process.env.OUTFYT_TEST_WEATHER_GATE)) await delay(20);
+      return new Response(JSON.stringify({
+        name: "Jaipur",
+        main: { temp: 25, humidity: 50 },
+        weather: [{ main: "Clear", description: "clear sky" }]
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+  `;
+  const args = delayedWeather
+    ? ["--import", `data:text/javascript,${encodeURIComponent(mockWeather)}`, "server/index.js"]
+    : ["server/index.js"];
+  child = spawn(process.execPath, args, {
     env: {
       ...process.env,
       PORT: String(port),
       OUTFYT_DATA_FILE: dataFile,
       OUTFYT_ENABLE_GEMINI: "false",
-      OUTFYT_ENABLE_WEATHER: "false",
+      OUTFYT_ENABLE_WEATHER: String(delayedWeather),
+      OUTFYT_TEST_WEATHER_GATE: weatherGate,
       GEMINI_API_KEY: "not-a-real-key",
       WEATHER_API_KEY: "not-a-real-key",
       SUPABASE_URL: "https://invalid.invalid",
@@ -90,6 +115,7 @@ test("offline startup, request headers, and all ambient cloud credentials ignore
     /connect-src 'self'/,
   );
   assert.match(raw.headers.get("permissions-policy"), /microphone=\(\)/);
+  assert.equal(raw.headers.get("cache-control"), "no-store");
   assert.equal((await call("/nonexistent")).status, 404);
   assert.equal(
     (await call("/health", undefined, "GET", { Origin: base })).status,
@@ -298,6 +324,18 @@ test("saved looks use server-owned generated records, collections and history wo
     200,
   );
   assert.equal((await call("/saved")).data.looks.length, 1);
+  const tagged = await call(
+    `/saved/${saved.data.saved.id}`,
+    { tags: ["office"] },
+    "PATCH",
+  );
+  assert.equal(tagged.status, 200);
+  assert.equal(tagged.data.saved.collectionId, collectionId);
+  assert.deepEqual(tagged.data.saved.tags, ["office"]);
+  assert.equal(
+    (await call(`/saved/${saved.data.saved.id}`, { collectionId: 0 }, "PATCH")).status,
+    400,
+  );
   const moved = await call(
     `/saved/${saved.data.saved.id}`,
     { collectionId: null },
@@ -371,6 +409,78 @@ test("exclusive local lock prevents a second writer", async () => {
   assert.match(result.stderr, /Local store is already locked/);
   assert.ok(existsSync(`${dataFile}.lock`));
   assert.equal((await call("/health")).status, 200);
+});
+
+test("weather coordinates reject partial, duplicate, empty and invalid numeric values", async () => {
+  for (const query of [
+    "city=Jaipur&lat=1",
+    "lat=0&lon=",
+    "lat=1&lat=2&lon=3",
+    "lat=0x10&lon=3",
+    "lat=91&lon=0",
+  ])
+    assert.equal((await call(`/weather?${query}`)).status, 400, query);
+  const valid = await call("/weather?city=Jaipur&lat=0&lon=0");
+  assert.equal(valid.status, 200);
+  assert.deepEqual(valid.data.geo, { name: "Jaipur", lat: 0, lon: 0 });
+  const tiny = await call("/weather?lat=1e-7&lon=-2e-7");
+  assert.equal(tiny.status, 200);
+  assert.equal(tiny.data.geo.lat, 1e-7);
+  assert.equal(tiny.data.geo.lon, -2e-7);
+});
+
+test("in-flight onboarding cannot restore personal data after confirmed reset", async () => {
+  await closeServer();
+  await openServer({ delayedWeather: true });
+  const start = logs.length;
+  const pending = call("/user/onboarding", {
+    location: "Jaipur",
+    wardrobeText: "Blue shirt, beige trousers",
+  });
+  try {
+    for (let i = 0; i < 100 && !logs.slice(start).includes("OUTFYT_TEST_WEATHER_PENDING"); i++)
+      await delay(25);
+    assert.match(logs.slice(start), /OUTFYT_TEST_WEATHER_PENDING/);
+    assert.equal((await call("/user/reset", { confirm: "RESET LOCAL DATA" })).status, 200);
+  } finally {
+    writeFileSync(weatherGate, "release");
+  }
+  try {
+    const result = await pending;
+    assert.equal(result.status, 409);
+    assert.match(result.data.error, /reset during this operation/);
+    assert.deepEqual((await call("/wardrobe")).data.items, []);
+    assert.equal((await call("/user/profile")).data.user.onboardingComplete, false);
+  } finally {
+    await closeServer();
+    unlinkSync(weatherGate);
+    await openServer();
+  }
+});
+
+test("profile updates preserve unrelated changes made during asynchronous weather lookup", async () => {
+  await closeServer();
+  await openServer({ delayedWeather: true });
+  const start = logs.length;
+  const pending = call("/user/profile", { location: "Jaipur" }, "PATCH");
+  try {
+    for (let i = 0; i < 100 && !logs.slice(start).includes("OUTFYT_TEST_WEATHER_PENDING"); i++)
+      await delay(25);
+    assert.match(logs.slice(start), /OUTFYT_TEST_WEATHER_PENDING/);
+    assert.equal((await call("/user/profile", { name: "Concurrent Stylist" }, "PATCH")).status, 200);
+  } finally {
+    writeFileSync(weatherGate, "release");
+  }
+  try {
+    assert.equal((await pending).status, 200);
+    const user = (await call("/user/profile")).data.user;
+    assert.equal(user.name, "Concurrent Stylist");
+    assert.equal(user.profile.location, "Jaipur");
+  } finally {
+    await closeServer();
+    unlinkSync(weatherGate);
+    await openServer();
+  }
 });
 
 test("frontend contains no direct provider key/network camera or external fonts", () => {
