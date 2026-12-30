@@ -51,7 +51,7 @@ export async function fetchWeather(city, lat, lon) {
   let longitude = lon;
   let locationName = city;
 
-  if (city && !lat) {
+  if (city && lat === undefined && lon === undefined) {
     const key = city.toLowerCase().trim();
     const coords = CITY_COORDS[key];
     if (coords) {
@@ -81,7 +81,7 @@ export async function fetchWeather(city, lat, lon) {
     if (!apiKey) throw new Error("Missing WEATHER_API_KEY");
 
     const url = `https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&appid=${apiKey}&units=metric`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     const data = await res.json();
 
     if (!res.ok) throw new Error(data.message || "Weather API Error");
@@ -126,7 +126,7 @@ export async function geocodeCity(city) {
     if (!apiKey) return null;
 
     const url = `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(city)}&limit=1&appid=${apiKey}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     const data = await res.json();
 
     if (data && data.length > 0) {
@@ -151,7 +151,7 @@ export async function reverseGeocode(lat, lon) {
     if (!apiKey) return "Your Location";
 
     const url = `https://api.openweathermap.org/geo/1.0/reverse?lat=${lat}&lon=${lon}&limit=1&appid=${apiKey}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     const data = await res.json();
 
     if (data && data.length > 0) {

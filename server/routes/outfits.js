@@ -18,6 +18,7 @@ router.post(
   route(async (req, res) => {
     const body = object(req.body),
       { wardrobe, memory } = getContext();
+    const epoch = demoStore.epoch();
     const context = {
       occasion: text(
         body.occasion,
@@ -57,6 +58,7 @@ router.post(
       seed: body.seed,
       mode: body.mode,
     });
+    demoStore.assertEpoch(epoch);
     const entry = addHistory({ type: "outfit_session", outfits, context });
     res.json({
       outfits,
@@ -90,18 +92,21 @@ router.post(
       .list("saved_looks", userId)
       .find((x) => x.sourceId === source.id && x.collectionId === collectionId);
     if (existing) return res.json({ saved: existing });
-    const saved = demoStore.insert("saved_looks", {
-      ...source,
-      sourceId: source.id,
-      id: crypto.randomUUID(),
-      user_id: userId,
-      collectionId,
-      tags,
-      savedAt: new Date().toISOString(),
-    })[0];
-    for (const id of source.itemIds || [])
-      demoStore.update("wardrobe_items", id, { recentlyUsed: true }, userId);
-    addHistory({ type: "saved", outfit: saved });
+    const saved = demoStore.batch(() => {
+      const record = demoStore.insert("saved_looks", {
+        ...source,
+        sourceId: source.id,
+        id: crypto.randomUUID(),
+        user_id: userId,
+        collectionId,
+        tags,
+        savedAt: new Date().toISOString(),
+      })[0];
+      for (const id of source.itemIds || [])
+        demoStore.update("wardrobe_items", id, { recentlyUsed: true }, userId);
+      addHistory({ type: "saved", outfit: record });
+      return record;
+    });
     res.status(201).json({ saved });
   }),
 );

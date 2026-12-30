@@ -13,24 +13,24 @@ router.get(
   route(async (req, res) => {
     const city = text(req.query.city, "City", 100, "");
     const { lat, lon } = req.query;
-    if (lat !== undefined && lon !== undefined) {
-      if (
-        !Number.isFinite(Number(lat)) ||
-        !Number.isFinite(Number(lon)) ||
-        Math.abs(Number(lat)) > 90 ||
-        Math.abs(Number(lon)) > 180
-      )
-        throw new RequestError("Invalid coordinates");
-      const cityName =
-        city || (await reverseGeocode(parseFloat(lat), parseFloat(lon)));
-      const weather = await fetchWeather(
-        cityName,
-        parseFloat(lat),
-        parseFloat(lon),
-      );
+    if (lat !== undefined || lon !== undefined) {
+      const coordinate = (value, limit) => {
+        if (
+          typeof value !== "string" ||
+          !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim()) ||
+          !Number.isFinite(Number(value)) ||
+          Math.abs(Number(value)) > limit
+        )
+          throw new RequestError("Invalid coordinates");
+        return Number(value);
+      };
+      const latitude = coordinate(lat, 90);
+      const longitude = coordinate(lon, 180);
+      const cityName = city || (await reverseGeocode(latitude, longitude));
+      const weather = await fetchWeather(cityName, latitude, longitude);
       return res.json({
         weather,
-        geo: { name: cityName, lat: parseFloat(lat), lon: parseFloat(lon) },
+        geo: { name: cityName, lat: latitude, lon: longitude },
       });
     }
     if (!city)

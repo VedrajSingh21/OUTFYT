@@ -9,6 +9,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import path from "node:path";
+import { RequestError } from "./validation.js";
 
 const names = [
   "users",
@@ -95,8 +96,13 @@ function persist() {
     if (existsSync(temporary)) unlinkSync(temporary);
   }
 }
+// Compound mutations are synchronous: only the outermost transaction writes to disk.
+let inTransaction = false;
+let resetEpoch = 0;
 function transaction(action) {
+  if (inTransaction) return action();
   const original = structuredClone(snapshot());
+  inTransaction = true;
   try {
     const result = action();
     persist();
@@ -105,6 +111,8 @@ function transaction(action) {
     for (const name of names)
       tables.set(name, new Map(original[name].map((row) => [row.id, row])));
     throw error;
+  } finally {
+    inTransaction = false;
   }
 }
 const table = (name) => {
@@ -112,6 +120,20 @@ const table = (name) => {
   return tables.get(name);
 };
 export const demoStore = {
+  // Call only with a synchronous action; do asynchronous provider work beforehand.
+  batch(action) {
+    return transaction(action);
+  },
+  epoch() {
+    return resetEpoch;
+  },
+  assertEpoch(expected) {
+    if (expected !== resetEpoch)
+      throw new RequestError(
+        "Local data was reset during this operation; retry from the new workspace.",
+        409,
+      );
+  },
   list(name, userId = "demo_user") {
     return structuredClone(
       [...table(name).values()].filter((row) =>
@@ -159,8 +181,10 @@ export const demoStore = {
     );
   },
   reset() {
-    return transaction(() => {
+    if (inTransaction) throw new Error("Reset must be its own transaction");
+    transaction(() => {
       for (const name of names) tables.get(name).clear();
     });
+    resetEpoch++;
   },
 };
